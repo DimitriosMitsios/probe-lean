@@ -3001,6 +3001,13 @@ inductive Chain where
   | stop
   | link : Kept → Chain → Chain
 
+/-- Used only by a field default of `WithDefault`. -/
+def shift (n : Nat) : Nat := n + 1
+
+/-- A structure whose field default uses `shift`: its text holds the default. -/
+structure WithDefault where
+  step : Nat → Nat := fun n => shift n
+
 end CtorDepsEnv
 
 open Lean Elab Command in
@@ -3036,7 +3043,13 @@ run_cmd do
     ("mergedDeclInfo: constructor argument type is a term dependency",
       merged.any (·.termDependencies.contains `CtorDepsEnv.Kept)),
     ("mergedDeclInfo: constructor argument type is not a type dependency",
-      merged.any fun d => !d.typeDependencies.contains `CtorDepsEnv.Kept)]
+      merged.any fun d => !d.typeDependencies.contains `CtorDepsEnv.Kept),
+    ("analyzeDecl: a field default's constants are term dependencies",
+      (analyzeDecl env #[] `CtorDepsEnv.WithDefault (info `CtorDepsEnv.WithDefault)).termDependencies.contains
+        `CtorDepsEnv.shift),
+    ("analyzeDecl: a field default's constants are not type dependencies",
+      !(analyzeDecl env #[] `CtorDepsEnv.WithDefault (info `CtorDepsEnv.WithDefault)).typeDependencies.contains
+        `CtorDepsEnv.shift)]
   let items ← checks.mapM fun (nm, ok) => `(($(quote nm), $(quote ok)))
   elabCommand (← `(def $(mkIdent `ctorDepsEnvChecks) : Array (String × Bool) :=
     #[$items,*]))
@@ -3066,7 +3079,7 @@ def testInductiveCtorDeps (result : TestResult) : IO TestResult := do
 
   -- Guard against the environment-backed block silently vanishing.
   result ← test "constructor-dependency environment checks were generated"
-    (ctorDepsEnvChecks.size == 10) result
+    (ctorDepsEnvChecks.size == 12) result
   for (name, ok) in ctorDepsEnvChecks do
     result ← test name ok result
   return result

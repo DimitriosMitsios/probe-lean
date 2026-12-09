@@ -196,9 +196,19 @@ def valueOf : ConstantInfo → Option Expr
   | .recInfo _    => none
 
 /-- The types of an inductive's constructors (empty for any other constant). An inductive
-has no value: its constructor signatures are its definition. -/
+has no value: its constructor signatures are its definition.
+
+For a structure or class, also the values of its field defaults (`S.f._default`): the
+declaration's text holds them, so a consumer that copies the structure by its dependencies
+needs what they use (`findWindow : … := fun … => (·.offset start)` uses `Match.offset`). -/
 def ctorTypesOf (env : Environment) : ConstantInfo → Array Expr
-  | .inductInfo v => v.ctors.toArray.filterMap fun c => (env.find? c).map (·.type)
+  | .inductInfo v =>
+    let ctors := v.ctors.toArray.filterMap fun c => (env.find? c).map (·.type)
+    let defaults := match getStructureInfo? env v.name with
+      | some info => info.fieldNames.filterMap fun f =>
+          (env.find? (v.name ++ f ++ `_default)).bind valueOf
+      | none => #[]
+    ctors ++ defaults
   | _ => #[]
 
 /-- Get the dependencies of a constant, separated into type and term.
