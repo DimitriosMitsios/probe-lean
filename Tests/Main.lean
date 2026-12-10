@@ -3307,7 +3307,9 @@ def testFoldedDeps (result : TestResult) : IO TestResult := do
     (closureOf g7 `aux == #[]) result
   result ← test "auxOwner? names" (auxOwner? `A.b.match_3 == some `A.b &&
     auxOwner? `A.b._proof_1 == some `A.b && auxOwner? `A.b.c == none &&
-    auxOwner? `match_1 == none && auxOwner? `A.b.match_1.splitter == some `A.b) result
+    auxOwner? `match_1 == none && auxOwner? `A.b.match_1.splitter == some `A.b &&
+    auxOwner? `A.f._sparseCasesOn_2 == some `A.f && auxOwner? `A.f._unary == none &&
+    auxOwner? `A.f._mutual.eq_def == none) result
   return result
 
 def testFoldedDepsCycles (result : TestResult) : IO TestResult := do

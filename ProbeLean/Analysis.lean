@@ -1173,8 +1173,20 @@ structure FoldState where
   /-- Dependency entries the fold added (the recovered edges). -/
   addedEdges : Nat := 0
 
-/-- The declaration whose elaboration created the matcher or auxiliary proof `n`
-(`Foo.run.match_1`, `Foo.bar._proof_2` → `Foo.run`, `Foo.bar`), if `n` is one.
+/-- `_proof_3`, `_sparseCasesOn_2`: an underscore, a word, an underscore, a number. -/
+def isNumberedAux (s : String) : Bool :=
+  match s.toList with
+  | '_' :: rest =>
+    let word := rest.takeWhile Char.isAlpha
+    let tail := rest.drop word.length
+    !word.isEmpty && match tail with
+      | '_' :: digits => !digits.isEmpty && digits.all Char.isDigit
+      | _ => false
+  | _ => false
+
+/-- The declaration whose elaboration created the matcher or auxiliary constant `n`
+(`Foo.run.match_1`, `Foo.bar._proof_2`, `Foo.f._sparseCasesOn_1` → `Foo.run`, `Foo.bar`,
+`Foo.f`), if `n` is one.
 
 Lean reuses an identical matcher or auxiliary proof that an earlier declaration of the
 module created: `MultiLine.run` can elaborate to a term that uses `SliceByLine.run.match_1`.
@@ -1183,7 +1195,7 @@ real dependency of the host, which the fold records as a target too. -/
 def auxOwner? (n : Name) : Option Name :=
   match n with
   | .str p s =>
-    if isNumberedHelper s || (s.dropPrefix? "_proof_").any (fun t => !t.isEmpty && t.all Char.isDigit)
+    if isNumberedHelper s || isNumberedAux s
     then (if p.isAnonymous then none else some p)
     else (auxOwner? p)
   | .num p _ => auxOwner? p
