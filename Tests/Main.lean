@@ -3251,16 +3251,20 @@ def testAuxOwnerEdges (result : TestResult) : IO TestResult := do
   IO.println ""
   IO.println "Testing auxiliary owner edges..."
   -- `g` reuses `f.match_1`; the matcher's value names neither `f` nor `g`.
-  let g := foldGraph [(`f.match_1, [`Nat.casesOn])] [`f, `g] [`f.match_1]
-  result ← test "owner of a reused matcher is a target"
-    (runFold (foldOccurrences g #[`f.match_1]) == #[`f]) result
-  result ← test "owner found through a nested auxiliary"
-    (closureOf (foldGraph [(`aux, [`T.beq._sparseCasesOn_1])] [`T.beq]
-      [`aux, `T.beq._sparseCasesOn_1]) `aux == #[`T.beq]) result
-  result ← test "own auxiliary is dropped by the host merge"
-    (runFold (foldDepList g `f #[`f.match_1] #[]) == #[]) result
+  let g := foldGraph [(`g.match_1, [`f.match_1]), (`f.match_1, [`Nat.casesOn])]
+    [`f, `g, `other] [`f.match_1, `g.match_1, `other.match_1]
+  let all : Lean.Name → Bool := fun _ => true
+  result ← test "owner of a reused matcher, through the host's own matcher"
+    (auxOwnersFrom g all #[`g.match_1] == #[`f, `g]) result
+  result ← test "owner in another module is not an edge"
+    (auxOwnersFrom g (· != `f) #[`g.match_1] == #[`g]) result
+  result ← test "owner found through a sparse casesOn"
+    (auxOwnersFrom (foldGraph [(`aux, [`T.beq._sparseCasesOn_1])] [`T.beq]
+      [`aux, `T.beq._sparseCasesOn_1]) all #[`aux] == #[`T.beq]) result
   result ← test "no emitted prefix, no owner"
     (auxOwner g.classify `h.match_1 == none) result
+  result ← test "the cached fold itself adds no owners"
+    (closureOf g `g.match_1 == #[]) result
   return result
 
 def testFoldedDeps (result : TestResult) : IO TestResult := do

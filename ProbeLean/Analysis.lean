@@ -1199,6 +1199,27 @@ def auxOwner (classify : Name → DepClass) : Name → Option Name
     else auxOwner classify p
   | .anonymous => none
 
+/-- The owners (`auxOwner`) of the auxiliaries reachable from `raw` through foldable nodes,
+kept only when `sameModule` holds. Lean reuses a generated auxiliary only from the module
+it is compiling, so only an owner in the host's own module can be such a reuse; an owner in
+another module is an auxiliary a proof reached by unfolding, which is not an edge. Not
+cached: the result depends on the host's module. -/
+def auxOwnersFrom (w : FoldWalk) (sameModule : Name → Bool) (raw : Array Name) :
+    Array Name := Id.run do
+  let mut seen : Std.HashSet Name := {}
+  let mut stack : Array Name := raw.filter (w.classify · == .foldable)
+  let mut out : Array Name := #[]
+  while h : stack.size > 0 do
+    let n := stack[stack.size - 1]
+    stack := stack.pop
+    if seen.contains n then continue
+    seen := seen.insert n
+    if let some o := auxOwner w.classify n then
+      if sameModule o then out := out.push o
+    for ch in w.children n do
+      if w.classify ch == .foldable then stack := stack.push ch
+  return sortDedupNames out
+
 /-- Project-emitted constants reachable from `n` through foldable nodes only.
 
 Returns `(targets, cacheable)`. `cacheable := false` when the result was
@@ -1260,8 +1281,6 @@ private partial def foldedDepsCore (w : FoldWalk) (n : Name) :
     match w.classify ch with
     | .emitted => acc := acc.push ch
     | .foldable =>
-      -- The auxiliary's owner is a target too (`auxOwner`): reuse is by name.
-      if let some o := auxOwner w.classify ch then acc := acc.push o
       let (sub, subCacheable) ← foldedDepsCore w ch
       acc := acc ++ sub
       unless subCacheable do cacheable := false
@@ -1290,9 +1309,7 @@ def foldOccurrences (w : FoldWalk) (raw : Array Name) : StateM FoldState (Array 
   let mut acc : Array Name := #[]
   for d in raw do
     match w.classify d with
-    | .foldable =>
-      if let some o := auxOwner w.classify d then acc := acc.push o
-      acc := acc ++ (← foldedDepsFrom w d)
+    | .foldable => acc := acc ++ (← foldedDepsFrom w d)
     | .unresolved => modify fun s => { s with unresolved := s.unresolved.insert d }
     | _ => pure ()
   return acc
@@ -1367,7 +1384,11 @@ def foldAtomDeps (env : Environment) (isProjectMember : Name → Bool)
     -- what verification-status propagation reads.
     let fromType ← foldOccurrences walk info.typeDependencies
     let fromTerm ← foldOccurrences walk info.termDependencies
-    let foldedTerm ← mergeFolded info.name projTermDeps (fromType ++ fromTerm)
+    -- Owners of reused auxiliaries in the host's own module (`auxOwnersFrom`).
+    let hostModule := env.getModuleIdxFor? info.name
+    let owners := auxOwnersFrom walk (fun o => env.getModuleIdxFor? o == hostModule)
+      (info.typeDependencies ++ info.termDependencies)
+    let foldedTerm ← mergeFolded info.name projTermDeps (fromType ++ fromTerm ++ owners)
     return (sortDedupNames (projTypeDeps ++ foldedTerm), projTypeDeps, foldedTerm)
   let st ← auxCache.get
   let (result, st) := act.run st

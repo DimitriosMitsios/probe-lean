@@ -470,11 +470,15 @@ not the fold, decides whether it is listed.
 
 **Owner edges.** Lean reuses an identical generated auxiliary (a matcher `f.match_N`, a sparse
 `casesOn` `f._sparseCasesOn_N`) from an earlier declaration `f` of the same module. A later `g` can
-then name `f.match_1` although nothing in that auxiliary's value names `f`. So whenever the fold
-passes through an auxiliary, it also adds the auxiliary's owner: the longest proper name prefix
-that is emitted as an atom (`auxOwner`). The edge says that `g` was elaborated after `f` and needs
-it; a consumer that re-elaborates `g` without `f` gets a different constant. The host's own
-auxiliaries name the host, and the host merge drops self-edges as for any folded target.
+then name `f.match_1` although nothing in that auxiliary's value names `f`. So for every
+auxiliary reachable from a declaration through foldable constants, `extract` also adds the
+auxiliary's owner (the longest proper name prefix that is emitted as an atom, `auxOwner`) to
+`term-dependencies`, **only when the owner is in the declaration's own module**: Lean never reuses
+an auxiliary across modules, and an owner elsewhere is an auxiliary a proof reached by unfolding.
+The edge says that `g` was elaborated after `f` and needs it; a consumer that re-elaborates `g`
+without `f` gets a different constant. The host's own auxiliaries name the host, and the host
+merge drops self-edges as for any folded target. These edges are computed per declaration
+(`auxOwnersFrom`), outside the fold cache.
 
 One more rule runs before the fold and drops a direct reference: the generated body of a
 `partial_fixpoint` block (issue #135). Lean makes this body for a mutual pair. It also makes it for
