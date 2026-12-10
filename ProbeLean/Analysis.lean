@@ -1173,6 +1173,22 @@ structure FoldState where
   /-- Dependency entries the fold added (the recovered edges). -/
   addedEdges : Nat := 0
 
+/-- The declaration whose elaboration created the matcher or auxiliary proof `n`
+(`Foo.run.match_1`, `Foo.bar._proof_2` → `Foo.run`, `Foo.bar`), if `n` is one.
+
+Lean reuses an identical matcher or auxiliary proof that an earlier declaration of the
+module created: `MultiLine.run` can elaborate to a term that uses `SliceByLine.run.match_1`.
+That term exists only if `SliceByLine.run` was elaborated first, so `SliceByLine.run` is a
+real dependency of the host, which the fold records as a target too. -/
+def auxOwner? (n : Name) : Option Name :=
+  match n with
+  | .str p s =>
+    if isNumberedHelper s || (s.dropPrefix? "_proof_").any (fun t => !t.isEmpty && t.all Char.isDigit)
+    then (if p.isAnonymous then none else some p)
+    else (auxOwner? p)
+  | .num p _ => auxOwner? p
+  | .anonymous => none
+
 /-- A traversal policy: the out-edges to follow and how to classify what they
 reach. Bundling the two means a caller cannot supply a `children` from one policy
 and a `classify` from another.
@@ -1257,6 +1273,8 @@ private partial def foldedDepsCore (w : FoldWalk) (n : Name) :
     | .foldable =>
       let (sub, subCacheable) ← foldedDepsCore w ch
       acc := acc ++ sub
+      if let some owner := auxOwner? ch then
+        if w.classify owner == .emitted then acc := acc.push owner
       unless subCacheable do cacheable := false
     | .unresolved => modify fun s => { s with unresolved := s.unresolved.insert ch }
     | .ignored => pure ()
@@ -1283,7 +1301,10 @@ def foldOccurrences (w : FoldWalk) (raw : Array Name) : StateM FoldState (Array 
   let mut acc : Array Name := #[]
   for d in raw do
     match w.classify d with
-    | .foldable => acc := acc ++ (← foldedDepsFrom w d)
+    | .foldable =>
+      acc := acc ++ (← foldedDepsFrom w d)
+      if let some owner := auxOwner? d then
+        if w.classify owner == .emitted then acc := acc.push owner
     | .unresolved => modify fun s => { s with unresolved := s.unresolved.insert d }
     | _ => pure ()
   return acc

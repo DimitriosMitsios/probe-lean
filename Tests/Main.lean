@@ -3294,6 +3294,20 @@ def testFoldedDeps (result : TestResult) : IO TestResult := do
     [`alpha, `zeta] [`aux, `mid]
   result ← test "targets sorted and deduplicated"
     (closureOf g5 `aux == #[`alpha, `zeta]) result
+  -- A matcher or auxiliary proof reused from another declaration records that
+  -- declaration (its elaboration created the shared constant).
+  let g6 := foldGraph [(`Other.run.match_1, [`lemma]), (`aux, [`Other.run.match_1, `B.f._proof_2])]
+    [`lemma, `Other.run, `B.f] [`aux, `Other.run.match_1, `B.f._proof_2]
+  result ← test "reused matcher and proof record their owners"
+    (closureOf g6 `aux == #[`B.f, `Other.run, `lemma]) result
+  result ← test "foldOccurrences records the owner of a direct matcher reference"
+    (runFold (foldOccurrences g6 #[`Other.run.match_1]) |>.contains `Other.run) result
+  let g7 := foldGraph [(`aux, [`Ext.run.match_1])] [] [`aux, `Ext.run.match_1]
+  result ← test "an owner that is not emitted is not added"
+    (closureOf g7 `aux == #[]) result
+  result ← test "auxOwner? names" (auxOwner? `A.b.match_3 == some `A.b &&
+    auxOwner? `A.b._proof_1 == some `A.b && auxOwner? `A.b.c == none &&
+    auxOwner? `match_1 == none && auxOwner? `A.b.match_1.splitter == some `A.b) result
   return result
 
 def testFoldedDepsCycles (result : TestResult) : IO TestResult := do
