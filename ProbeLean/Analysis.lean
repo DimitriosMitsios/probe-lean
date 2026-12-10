@@ -1184,6 +1184,21 @@ def FoldWalk.ofEnv (env : Environment) (isProjectMember : Name → Bool) : FoldW
   { children := constChildrenEmitted env
     classify := classifyFoldCandidate env isProjectMember }
 
+/-- The declaration a generated auxiliary belongs to: the longest proper name prefix of
+`n` that is emitted (`Foo.bar` for `Foo.bar.match_1` or `Foo.bar._sparseCasesOn_1`).
+
+Lean reuses an identical generated auxiliary (a matcher, a sparse `casesOn`) from an
+*earlier declaration of the same module*: `g` can elaborate to a term that calls
+`f.match_1`. Nothing in that auxiliary's value points back to `f`, so the value walk
+alone loses the fact that `g` was elaborated after `f` and depends on it. A consumer that
+re-elaborates `g` without `f` gets a different constant. -/
+def auxOwner (classify : Name → DepClass) : Name → Option Name
+  | .str p _ | .num p _ =>
+    if p.isAnonymous then none
+    else if classify p == .emitted then some p
+    else auxOwner classify p
+  | .anonymous => none
+
 /-- Project-emitted constants reachable from `n` through foldable nodes only.
 
 Returns `(targets, cacheable)`. `cacheable := false` when the result was
@@ -1245,6 +1260,8 @@ private partial def foldedDepsCore (w : FoldWalk) (n : Name) :
     match w.classify ch with
     | .emitted => acc := acc.push ch
     | .foldable =>
+      -- The auxiliary's owner is a target too (`auxOwner`): reuse is by name.
+      if let some o := auxOwner w.classify ch then acc := acc.push o
       let (sub, subCacheable) ← foldedDepsCore w ch
       acc := acc ++ sub
       unless subCacheable do cacheable := false
@@ -1273,7 +1290,9 @@ def foldOccurrences (w : FoldWalk) (raw : Array Name) : StateM FoldState (Array 
   let mut acc : Array Name := #[]
   for d in raw do
     match w.classify d with
-    | .foldable => acc := acc ++ (← foldedDepsFrom w d)
+    | .foldable =>
+      if let some o := auxOwner w.classify d then acc := acc.push o
+      acc := acc ++ (← foldedDepsFrom w d)
     | .unresolved => modify fun s => { s with unresolved := s.unresolved.insert d }
     | _ => pure ()
   return acc

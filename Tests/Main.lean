@@ -3246,6 +3246,23 @@ private def exitChain (n : Nat) : FoldWalk :=
   foldGraph (idx.map fun i => (a i, [l i, a (i + 1)])) (idx.map l)
     ((List.range (n + 1)).map a)
 
+def testAuxOwnerEdges (result : TestResult) : IO TestResult := do
+  let mut result := result
+  IO.println ""
+  IO.println "Testing auxiliary owner edges..."
+  -- `g` reuses `f.match_1`; the matcher's value names neither `f` nor `g`.
+  let g := foldGraph [(`f.match_1, [`Nat.casesOn])] [`f, `g] [`f.match_1]
+  result ← test "owner of a reused matcher is a target"
+    (runFold (foldOccurrences g #[`f.match_1]) == #[`f]) result
+  result ← test "owner found through a nested auxiliary"
+    (closureOf (foldGraph [(`aux, [`T.beq._sparseCasesOn_1])] [`T.beq]
+      [`aux, `T.beq._sparseCasesOn_1]) `aux == #[`T.beq]) result
+  result ← test "own auxiliary is dropped by the host merge"
+    (runFold (foldDepList g `f #[`f.match_1] #[]) == #[]) result
+  result ← test "no emitted prefix, no owner"
+    (auxOwner g.classify `h.match_1 == none) result
+  return result
+
 def testFoldedDeps (result : TestResult) : IO TestResult := do
   let mut result := result
   IO.println ""
@@ -5203,6 +5220,7 @@ def runSuiteD (result : TestResult) : IO TestResult := do
   result ← testConditionalHiding result
   result ← testViewFilterOmitsGenerated result
   result ← testFoldedDeps result
+  result ← testAuxOwnerEdges result
   result ← testFoldedDepsCycles result
   result ← testFoldDepList result
   result ← testFoldedDepsSharing result
