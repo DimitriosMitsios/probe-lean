@@ -252,7 +252,17 @@ def getModuleSourcePath (_env : Environment) (projectPath : System.FilePath) (mo
   let fullPath := projectPath / relPath
   if ← fullPath.pathExists then
     return some relPath
-  return none
+  -- A library with a `srcDir` (`srcDir = "CODE"`: module `A.B` is `CODE/A/B.lean`). Look one
+  -- directory down, outside hidden directories (`.lake`), and use the file only if exactly
+  -- one directory has it.
+  let entries ← try projectPath.readDir catch _ => pure #[]
+  let mut hits : Array String := #[]
+  for e in entries do
+    if e.fileName.startsWith "." then continue
+    if !(← e.path.isDir) then continue
+    if ← (e.path / relPath).pathExists then
+      hits := hits.push (e.fileName ++ "/" ++ relPath)
+  return if hits.size == 1 then hits[0]? else none
 
 /-- Get declaration source location -/
 def getDeclSourceLoc (env : Environment) (name : Name) : Option CodeTextInfo :=

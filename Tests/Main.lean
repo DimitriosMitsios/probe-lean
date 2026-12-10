@@ -6284,6 +6284,30 @@ def testPrimarySpecDocMarkerNegative (result : TestResult) : IO TestResult := do
     ("primary", false),
     ("", false)] result
 
+/-- A library with a `srcDir`: module `A.B` at `CODE/A/B.lean` gets that code-path. -/
+def testModuleSourcePathSrcDir (result : TestResult) : IO TestResult := do
+  let mut result := result
+  IO.println ""
+  IO.println "Testing getModuleSourcePath with a srcDir library..."
+  let root : System.FilePath := s!"/tmp/probe-srcdir-test-{← IO.monoNanosNow}"
+  IO.FS.createDirAll (root / "CODE" / "Core")
+  IO.FS.writeFile (root / "CODE" / "Core" / "X.lean") ""
+  IO.FS.createDirAll (root / "Top")
+  IO.FS.writeFile (root / "Top" / "Y.lean") ""
+  IO.FS.createDirAll (root / "A" / "Twice")
+  IO.FS.createDirAll (root / "B" / "Twice")
+  IO.FS.writeFile (root / "A" / "Twice" / "Z.lean") ""
+  IO.FS.writeFile (root / "B" / "Twice" / "Z.lean") ""
+  IO.FS.createDirAll (root / ".lake" / "Hidden")
+  IO.FS.writeFile (root / ".lake" / "Hidden" / "W.lean") ""
+  let env ← Lean.mkEmptyEnvironment
+  result ← test "module at the root" ((← getModuleSourcePath env root `Top.Y) == some "Top/Y.lean") result
+  result ← test "module under a srcDir" ((← getModuleSourcePath env root `Core.X) == some "CODE/Core/X.lean") result
+  result ← test "two candidate directories: none" ((← getModuleSourcePath env root `Twice.Z).isNone) result
+  result ← test "hidden directories are skipped" ((← getModuleSourcePath env root `Hidden.W).isNone) result
+  IO.FS.removeDirAll root
+  return result
+
 def runSuiteI (result : TestResult) : IO TestResult := do
   let mut result := result
   result ← testRule3Visibility result
@@ -6294,6 +6318,7 @@ def runSuiteI (result : TestResult) : IO TestResult := do
   result ← testPrimarySpecDocMarkerPlacement result
   result ← testPrimarySpecDocMarkerPunctuation result
   result ← testPrimarySpecDocMarkerNegative result
+  result ← testModuleSourcePathSrcDir result
   return result
 
 def main : IO UInt32 := do
